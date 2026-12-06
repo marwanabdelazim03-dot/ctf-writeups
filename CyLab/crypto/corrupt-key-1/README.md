@@ -14,8 +14,6 @@
 
 The challenge gives an RSA private key (`private.key`) with most of its fields zeroed out and a ciphertext (`msg.enc`). Only `n`, `e`, and the upper half of `p` survive intact. Rather than trying to recover the missing half of `p` (which sits right at the theoretical limit of a Coppersmith "known high bits" attack and didn't factor in reasonable time with hand-rolled lattice code), the modulus turned out to already be factored on **FactorDB**, since 1024-bit RSA is weak by today's standards. Pulling `p` and `q` from FactorDB, reconstructing the private key, and decrypting `msg.enc` gives the flag directly.
 
-**Flag:** `picoCTF{d741543f172970457e6a9aaa890935b8}`
-
 ---
 
 ## 1. Files

@@ -14,12 +14,19 @@ Challenges solved on CyLab Security Academy ([cylabacademy.net](https://cylabaca
 |-----|------------|----------|
 | investigation_encoded_2 | Hard | [forensics/investigation_encoded_2](forensics/investigation_encoded_2/) |
 
+## Cryptography
+
+| Lab | Difficulty | Write-up |
+|-----|------------|----------|
+| corrupt-key-1 | Hard | [crypto/corrupt-key-1](crypto/corrupt-key-1/) |
+
 ## Layout
 
 ```
 CyLab/
+├── crypto/      # cryptography challenges
 ├── forensics/   # forensics challenges
 └── web/         # web exploitation challenges
 ```
 
-More domains (crypto, reverse engineering, binary exploitation) will be added as I solve challenges in them.
+More domains (reverse engineering, binary exploitation) will be added as I solve challenges in them.
