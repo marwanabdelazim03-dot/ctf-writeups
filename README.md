@@ -1,28 +1,19 @@
 # CTF Write-ups
 
-A collection of my CTF and security-lab write-ups, organized by the platform each challenge was actually solved on.
+My CTF and security-lab write-ups, organized by the platform or competition each challenge was solved on.
 
-## Index
+## Platforms
 
-| Lab | Category | Difficulty | Platform |
-|---|---|---|---|
-| [notepad](CyLab/notepad-web-hard/) | Web Exploitation | Hard | [CyLab](CyLab/) |
+| Platform | Write-ups |
+|----------|-----------|
+| CyLab Security Academy | [CyLab](CyLab/) |
 
-## Structure
+## Competitions
 
-```
-ctf-writeups/
-├── README.md              ← this file — index of every write-up
-├── CyLab/
-│   ├── README.md          ← index of CyLab write-ups
-│   └── notepad-web-hard/
-│       ├── README.md      ← full write-up
-│       └── screenshots/
-└── <platform>/
-    ├── README.md
-    └── <lab-name>-<category>-<difficulty>/
-        ├── README.md
-        └── screenshots/
-```
+| Competition | Year | Write-ups |
+|-------------|------|-----------|
+| _None yet_ | | |
 
-Each lab's folder is named `<lab>-<category>-<difficulty>` (e.g. `notepad-web-hard`), and sits under the platform that actually hosted it — not necessarily the platform that originally authored the challenge.
+## Layout
+
+Each platform or competition has its own folder with its own `README.md` that lists its labs, grouped by domain. Add a new lab by updating only that folder's README.
