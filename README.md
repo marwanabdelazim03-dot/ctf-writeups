@@ -7,6 +7,7 @@ My CTF and security-lab write-ups, organized by the platform or competition each
 | Platform | Write-ups |
 |----------|-----------|
 | CyLab Security Academy | [CyLab](CyLab/) |
+| CyberDefenders | [CyberDefenders](CyberDefenders/) |
 
 ## Competitions
 
