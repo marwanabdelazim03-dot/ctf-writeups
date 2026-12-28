@@ -8,6 +8,7 @@ My CTF and security-lab write-ups, organized by the platform or competition each
 |----------|-----------|
 | CyLab Security Academy | [CyLab](CyLab/) |
 | CyberDefenders | [CyberDefenders](CyberDefenders/) |
+| Metasploitable 2 | [Metasploitable2](Metasploitable2/) |
 
 ## Competitions
 
