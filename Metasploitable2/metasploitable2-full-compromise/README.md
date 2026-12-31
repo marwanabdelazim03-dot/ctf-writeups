@@ -32,14 +32,14 @@ Key findings from the scan:
 | 21 | ftp | vsftpd 2.3.4 | Known backdoor (CVE-2011-2523) |
 | 22 | ssh | OpenSSH 4.7p1 Debian 8ubuntu1 | — |
 | 23 | telnet | Linux telnetd | Cleartext credentials |
-| 25 | smtp | Postfix smtpd | — |
+| 25 | smtp | Postfix smtpd | `VRFY` user enumeration (see §7) |
 | 53 | domain | ISC BIND 9.4.2 | — |
 | 80 | http | Apache 2.2.8 (Ubuntu) DAV/2 | — |
 | 111 | rpcbind | — | — |
 | 139/445 | netbios-ssn | Samba smbd 3.0.20-Debian | Known backdoor (CVE-2007-2447) |
 | 512/513/514 | exec/login/shell | r-services | Legacy, weak auth |
 | 1099 | java-rmi | GNU Classpath grmiregistry | — |
-| 1524 | bindshell | Metasploitable root shell | Pre-existing backdoor listener |
+| 1524 | bindshell | Metasploitable root shell | Unauthenticated root shell (see §8) |
 | 2049 | nfs | — | — |
 | 2121 | ftp | ProFTPD 1.3.1 | — |
 | 3306 | mysql | MySQL 5.0.51a-3ubuntu5 | — |
@@ -400,6 +400,118 @@ uid=1(daemon) gid=1(daemon) euid=0(root) egid=0(root) groups=1(daemon)
 
 Effective UID/GID are `0 (root)` — full root access achieved via distcc → udev netlink, even though the real UID stays `daemon` (expected for a SUID shell invoked with `-p`, which preserves privileges rather than dropping them).
 
+## 7. SMTP Service Assessment & User Enumeration (Port 25)
+
+**Service:** `Postfix smtpd` (Ubuntu legacy build, Metasploitable 2) · **Banner:** `220 metasploitable.localdomain ESMTP Postfix (Ubuntu)`
+
+### Manual interaction and banner grabbing
+
+```
+nc 192.168.242.132 25
+220 metasploitable.localdomain ESMTP Postfix (Ubuntu)
+```
+
+![nc banner grab on port 25](images/37-smtp-banner-grab.png)
+
+### User enumeration via `VRFY`
+
+The server responds to `VRFY` requests, allowing valid account discovery. `EXPN` was also tested but is not supported:
+
+```
+VRFY root      -> 252 2.0.0 root
+VRFY msfadmin  -> 252 2.0.0 msfadmin
+VRFY user      -> 252 2.0.0 user
+EXPN root      -> 502 5.5.2 Error: command not recognized
+```
+
+![VRFY and EXPN testing over netcat](images/38-smtp-vrfy-enum.png)
+
+### Automated user enumeration (Metasploit)
+
+```
+msf > use auxiliary/scanner/smtp/smtp_enum
+msf auxiliary(scanner/smtp/smtp_enum) > set RHOSTS 192.168.242.132
+msf auxiliary(scanner/smtp/smtp_enum) > set RPORT 25
+msf auxiliary(scanner/smtp/smtp_enum) > run
+```
+
+![smtp_enum module run, user list returned](images/36-smtp-enum-run.png)
+
+Discovered accounts: `backup, bin, daemon, distccd, ftp, games, gnats, irc, libuuid, list, lp, mail, man, mysql, news, nobody, postfix, postgres, proxy, service, sshd, sync, sys, syslog, user, uucp, www-data`.
+
+### Open relay check
+
+```
+msf > use auxiliary/scanner/smtp/smtp_relay
+msf auxiliary(scanner/smtp/smtp_relay) > set RHOSTS 192.168.242.132
+msf auxiliary(scanner/smtp/smtp_relay) > run
+
+[+] 192.168.242.132:25 - SMTP 220 metasploitable.localdomain ESMTP Postfix (Ubuntu)\x0d\x0a
+[*] 192.168.242.132:25 - No relay detected
+```
+
+![smtp_relay run, no relay detected](images/39-smtp-relay-check.png)
+
+Open relay is disabled — external unauthenticated relaying is not permitted.
+
+### Legacy protocol / version findings
+
+- Nmap indicated SSLv2 support with weak legacy ciphers (`SSL2_RC4_128_...`).
+- Postfix is an outdated build (2.5.1) lacking modern bare-newline protections (`smtpd_forbid_bare_newline=yes`, the fix for SMTP smuggling / CVE-2023-51764).
+
+![NVD CVE-2023-51764 detail page](images/40-nvd-cve-2023-51764.png)
+
+**Impact:**
+- **Valid user disclosure:** `VRFY` enumeration exposes real local/service accounts, aiding password brute-force or credential-stuffing attacks against SSH/Telnet/FTP.
+- **Weak TLS configuration:** SSLv2 support exposes mail traffic to protocol downgrade and legacy cryptographic weaknesses.
+- **SMTP smuggling risk (CVE-2023-51764):** in setups chained with other mail filters/gateways, legacy bare `<LF>` handling can allow message smuggling and SPF bypass. No direct RCE or privilege escalation was found via SMTP on this host.
+
+**Remediation:**
+- Disable `VRFY`: `disable_vrfy_command = yes`.
+- Disable SSLv2 and legacy weak ciphers; enforce TLS 1.2+ with strong ciphers.
+- Upgrade Postfix to a patched release and set `smtpd_forbid_bare_newline = yes`.
+- Enforce strong password policies and remove/disable unnecessary accounts.
+- Restrict port 25 access to required hosts only.
+
+## 8. Unauthenticated Root Bindshell (Port 1524)
+
+**Severity:** Critical (CVSSv3.1: 9.8 — `AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`)
+
+The target exposes an unauthenticated root bindshell listening directly on TCP port 1524. Any remote attacker who can reach the port obtains an interactive shell with full `root` privileges, no credentials required and no memory-corruption exploit involved. On Metasploitable 2 this is configured via `inetd` (the `ingreslock` entry in `/etc/inetd.conf`) launching `/bin/sh` directly on the network port.
+
+Identified during the full TCP port scan:
+
+```
+1524/tcp  open  bindshell  Metasploitable root shell
+```
+
+### Exploitation / proof of concept
+
+```
+nc 192.168.242.132 1524
+root@metasploitable:/# whoami
+root
+root@metasploitable:/# id
+uid=0(root) gid=0(root) groups=0(root)
+root@metasploitable:/# hostname
+metasploitable
+```
+
+![nc connecting straight to an unauthenticated root shell on port 1524](images/41-port1524-root-bindshell.png)
+
+**Impact:**
+- **Complete host compromise** with no authentication barrier and no exploit complexity — trivial with standard tools (`nc`).
+- Full read/write/execute access to all files, users, configurations and services.
+- Enables persistence and lateral movement: backdoor accounts, dumping `/etc/shadow`, installing malware, pivoting to other internal hosts.
+
+**Root cause:** an unnecessary/misconfigured network listener (`ingreslock` in `/etc/inetd.conf` or equivalent) binds `/bin/sh` directly to TCP/1524 with no access controls or authentication.
+
+**Remediation:**
+- **Immediate:** remove the offending entry (`grep -n "1524\|ingreslock" /etc/inetd.conf /etc/services`) and reload `inetd`.
+- **Network controls:** block inbound TCP/1524 at the firewall; enforce default-deny inbound rules.
+- **Compromise assessment:** treat the host as fully compromised — audit logs, check for unauthorized accounts and persistence mechanisms, rebuild if necessary.
+- **Hardening:** remove all legacy/debug services (Telnet, r-services, bindshell, etc.); use SSH with key-based auth for remote administration.
+
 ---
 
 ## Summary of Findings
@@ -411,6 +523,8 @@ Effective UID/GID are `0 (root)` — full root access achieved via distcc → ud
 | 3 | Samba usermap_script | 139/445 | Root (direct) |
 | 4 | UnrealIRCd Backdoor | 6667 | Root (direct) |
 | 5 | distcc Command Execution + udev netlink privesc | 3632 | daemon → root (CVE-2009-1185) |
+| 6 | SMTP `VRFY` user enumeration | 25 | Information disclosure only (no shell) |
+| 7 | Unauthenticated root bindshell | 1524 | Root (direct, no auth) |
 
 ## Takeaways
 
@@ -421,6 +535,8 @@ Effective UID/GID are `0 (root)` — full root access achieved via distcc → ud
 - Patching and credential hygiene alone would have blocked four of the five paths to compromise on this host.
 - A framework module failing (as `exploit/linux/local/udev_netlink` did here, with an internal `NoMethodError`) doesn't mean a target isn't vulnerable — the raw exploit-db proof-of-concept (`8572.c`) worked without issue once compiled locally. Keeping a manual fallback path is worth it when a module misbehaves.
 - The udevd netlink PID is **not** the daemon's own PID — it's PID − 1, a common point of confusion when running this class of exploit.
+- The single most severe finding on this host wasn't a CVE at all — the unauthenticated root bindshell on port 1524 is a leftover debug/backdoor listener that requires no exploit, no credentials and no tooling beyond `nc`.
+- Even a "no direct impact" finding like SMTP `VRFY` enumeration still matters: it hands an attacker a validated username list to feed into the SSH/Telnet brute-force attempts documented above.
 
 ## Remediation Recommendations
 
@@ -431,5 +547,7 @@ Effective UID/GID are `0 (root)` — full root access achieved via distcc → ud
 - **UnrealIRCd:** Upgrade to a current release from the official, verified source; verify checksums post-download.
 - **distcc:** Never expose the daemon to untrusted networks; bind to localhost/trusted network only and enable its access controls.
 - **udev:** Upgrade to udev >= 1.4.1, which verifies that NETLINK messages originate from kernel space before acting on them.
+- **SMTP:** Disable `VRFY` (`disable_vrfy_command = yes`); disable SSLv2/legacy ciphers; upgrade Postfix and set `smtpd_forbid_bare_newline = yes`.
+- **Bindshell (port 1524):** Remove the `ingreslock`/backdoor listener entry from `inetd.conf` immediately and block the port at the firewall; treat the host as fully compromised if found in production.
 - **General:** Apply all OS/kernel updates (2.6.24 carries unpatched local privesc vulnerabilities, e.g. CVE-2009-1185); remove setuid bits from binaries (e.g. `nmap`) that don't need them.
 - **Network-level:** Restrict access to all identified services to trusted hosts only; this VM should never be exposed to an untrusted or production network.
